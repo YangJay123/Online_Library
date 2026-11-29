@@ -36,12 +36,29 @@ def startGUI():
     ttk.Label(filter_frame, text="Display:").pack(side="left")
 
     filter_var = tk.StringVar(value="All Books")
-    filter_box = ttk.Combobox(
+    filter_box = tk.OptionMenu(
         filter_frame,
-        textvariable=filter_var,
-        values=("All Books", "Available Books","Seasonal Recommendations","For You"),
-        state="readonly",
-        width=23
+        filter_var,
+        "All Books",
+        "Available Books",
+        "Seasonal Recommendations",
+        "For You",
+        command=lambda _value: change_display_strategy()
+    )
+    filter_box.config(
+        width=23,
+        bg="white",
+        fg="black",
+        activebackground="#d9eaff",
+        activeforeground="black",
+        highlightthickness=0,
+        anchor="w"
+    )
+    filter_box["menu"].config(
+        bg="white",
+        fg="black",
+        activebackground="#d9eaff",
+        activeforeground="black"
     )
     filter_box.pack(side="left", padx=(8, 0))
     search_var = tk.StringVar()
@@ -57,6 +74,13 @@ def startGUI():
     command=lambda: search_var.set("")
     )   
     clear_button.pack(side="left", padx=(5, 0))
+
+    recommendation_message = ttk.Label(
+        main_frame,
+        text="",
+        foreground="white"
+    )
+    recommendation_message.pack(anchor="w", pady=(0, 8))
 
     
     content_frame = ttk.Frame(main_frame)
@@ -94,8 +118,70 @@ def startGUI():
     scrollbar.pack(side="right", fill="y")
     book_table.configure(yscrollcommand=scrollbar.set)
 
+    # Show the complete title when the user hovers over the Title column.
+    book_tooltip = None
+    book_tooltip_row = None
+
+    def hide_book_tooltip(_event=None):
+        nonlocal book_tooltip, book_tooltip_row
+
+        if book_tooltip is not None:
+            book_tooltip.destroy()
+            book_tooltip = None
+
+        book_tooltip_row = None
+
+    def show_book_tooltip(event):
+        nonlocal book_tooltip, book_tooltip_row
+
+        row_id = book_table.identify_row(event.y)
+        column_id = book_table.identify_column(event.x)
+
+        if not row_id or column_id != "#2":
+            hide_book_tooltip()
+            return
+
+        if row_id == book_tooltip_row:
+            return
+
+        title = book_table.set(row_id, "Title")
+        hide_book_tooltip()
+        book_tooltip_row = row_id
+
+        book_tooltip = tk.Toplevel(root)
+        book_tooltip.wm_overrideredirect(True)
+        book_tooltip.configure(bg="white")
+
+        tooltip_label = tk.Label(
+            book_tooltip,
+            text=title,
+            bg="white",
+            fg="black",
+            relief="solid",
+            borderwidth=1,
+            padx=6,
+            pady=3
+        )
+        tooltip_label.pack()
+
+        book_tooltip.geometry(
+            f"+{event.x_root + 12}+{event.y_root + 12}"
+        )
+
+    book_table.bind("<Motion>", show_book_tooltip)
+    book_table.bind("<Leave>", hide_book_tooltip)
+    book_table.bind("<Button-1>", hide_book_tooltip)
+
     def refresh_table():
+        hide_book_tooltip()
         library.load_books()
+
+        if filter_var.get() == "For You" and not library.borrow_history and not library.purchase_history:
+            recommendation_message.config(
+                text="No recommendation yet, start borrowing for us to build your For You page!"
+            )
+        else:
+            recommendation_message.config(text="")
 
         for item in book_table.get_children():
             book_table.delete(item)
@@ -139,8 +225,6 @@ def startGUI():
             display_strategy = AllDisplayStrategy()
 
         refresh_table()
-
-    filter_box.bind("<<ComboboxSelected>>", change_display_strategy)
 
     def get_selected_book():
         selected_items = book_table.selection()
