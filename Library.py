@@ -16,6 +16,7 @@ class Library:
         self._create_tables()
         self._seed_database_if_needed()
         self._seed_extra_books_if_needed()
+        self._seed_test_books_if_needed()
         self.load_books()
         self._load_history()
 
@@ -106,6 +107,40 @@ class Library:
             self.connection.execute(
                 "INSERT INTO settings (name, value) VALUES (?, ?)",
                 ("extra_books_added", "1"),
+            )
+
+    def _seed_test_books_if_needed(self):
+        """Add extra books for testing filters and recommendations once."""
+        seeded = self.connection.execute(
+            "SELECT value FROM settings WHERE name = 'test_books_added'"
+        ).fetchone()
+
+        if seeded is not None:
+            return
+
+        test_books = [
+            (11, "Pride and Prejudice", "Jane Austen", 1813, 8.99, "General"),
+            (12, "The Hobbit", "J.R.R. Tolkien", 1937, 11.99, "General"),
+            (13, "The Catcher in the Rye", "J.D. Salinger", 1951, 9.99, "General"),
+            (14, "How the Grinch Stole Christmas!", "Dr. Seuss", 1957, 6.99, "Christmas"),
+            (15, "The Polar Express", "Chris Van Allsburg", 1985, 7.99, "Christmas"),
+            (16, "It", "Stephen King", 1986, 14.99, "Horror"),
+            (17, "The Haunting of Hill House", "Shirley Jackson", 1959, 10.99, "Horror"),
+            (18, "Python Crash Course", "Eric Matthes", 2023, 35.00, "Textbook"),
+            (19, "Database System Concepts", "Abraham Silberschatz", 2019, 75.00, "Textbook"),
+            (20, "Computer Networks", "Andrew S. Tanenbaum", 2021, 65.00, "Textbook"),
+        ]
+
+        with self.connection:
+            self.connection.executemany("""
+                INSERT OR IGNORE INTO books
+                (id, title, author, year, price, category)
+                VALUES (?, ?, ?, ?, ?, ?)
+            """, test_books)
+
+            self.connection.execute(
+                "INSERT INTO settings (name, value) VALUES (?, ?)",
+                ("test_books_added", "1"),
             )
 
     def load_books(self):
@@ -258,12 +293,18 @@ class Library:
         return True, f"You bought '{book.title}' for ${book.price:.2f}."
 
     def seasonal_recommendations(self):
+        """Return available books that match the current time of year.
+
+        November and December use Christmas books. August and September use
+        textbooks because they are common back-to-school months. October uses
+        Horror books, and the remaining months use General books.
+        """
         month = date.today().month
-        if month == 12:
+        if month in (11, 12):
             category = "Christmas"
         elif month == 10:
             category = "Horror"
-        elif month == 8:
+        elif month in (8, 9):
             category = "Textbook"
         else:
             category = "General"
@@ -272,24 +313,56 @@ class Library:
             if book.category.lower() == category.lower() and not book.is_borrowed
         ]
 
-    def personalized_recommendations(self):
+    def personalized_recommendations(self, limit=5):
+        """Return available books ranked by similarity to the user's history.
+
+        The recommendation profile is built from books the user borrowed or
+        purchased. Category is the strongest signal, followed by author and
+        publication decade. Books already used by the user are excluded.
+        """
         history = self.borrow_history + self.purchase_history
+        available_books = [book for book in self.books if not book.is_borrowed]
+
+        # A new user has no personalized recommendations yet. The GUI displays
+        # an instructional message instead of showing unrelated books.
         if not history:
             return []
 
         category_counts = {}
-        for book in history:
-            category = book.category.lower()
-            category_counts[category] = category_counts.get(category, 0) + 1
+        author_counts = {}
+        decade_counts = {}
 
-        max_count = max(category_counts.values())
+        for book in history:
+            category = book.category.strip().lower()
+            author = book.author.strip().lower()
+            decade = (book.year // 10) * 10
+
+            category_counts[category] = category_counts.get(category, 0) + 1
+            author_counts[author] = author_counts.get(author, 0) + 1
+            decade_counts[decade] = decade_counts.get(decade, 0) + 1
+
         previously_used_ids = {book.id for book in history}
-        return [
-            book for book in self.books
-            if book.category.lower() in category_counts
-            and category_counts[book.category.lower()] == max_count
-            and book.id not in previously_used_ids
-            and not book.is_borrowed
+
+        def score(book):
+            category = book.category.strip().lower()
+            author = book.author.strip().lower()
+            decade = (book.year // 10) * 10
+
+            # Category receives the most weight because it is the only
+            # explicit subject/genre information in the current data model.
+            return (
+                category_counts.get(category, 0) * 5
+                + author_counts.get(author, 0) * 3
+                + decade_counts.get(decade, 0)
+            )
+
+        recommendations = [
+            book for book in available_books
+            if book.id not in previously_used_ids
         ]
+
+        # Stable tie-breakers make the display predictable for the user.
+        recommendations.sort(key=lambda book: (-score(book), book.title.lower()))
+        return recommendations[:limit]
 
    
