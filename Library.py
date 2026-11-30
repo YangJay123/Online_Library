@@ -17,6 +17,7 @@ class Library:
         self._seed_database_if_needed()
         self._seed_extra_books_if_needed()
         self._seed_test_books_if_needed()
+        self._populate_descriptions()
         self.load_books()
         self._load_history()
 
@@ -31,7 +32,8 @@ class Library:
                 is_borrowed INTEGER NOT NULL DEFAULT 0,
                 borrowed_date TEXT,
                 due_date TEXT,
-                category TEXT NOT NULL DEFAULT 'General'
+                category TEXT NOT NULL DEFAULT 'General',
+                description TEXT NOT NULL DEFAULT ''
             )
         """)
         self.connection.execute("""
@@ -49,17 +51,30 @@ class Library:
                 author TEXT NOT NULL,
                 year INTEGER NOT NULL,
                 price REAL NOT NULL,
-                category TEXT NOT NULL DEFAULT 'General'
+                category TEXT NOT NULL DEFAULT 'General',
+                event_date TEXT
             )
         """)
 
-        # Update databases created before categories were introduced.
+        history_columns = {
+            row[1] for row in self.connection.execute("PRAGMA table_info(history)")
+        }
+
+        if "event_date" not in history_columns:
+            self.connection.execute(
+                "ALTER TABLE history ADD COLUMN event_date TEXT"
+            )
+
         columns = {
             row[1] for row in self.connection.execute("PRAGMA table_info(books)")
         }
         if "category" not in columns:
             self.connection.execute(
                 "ALTER TABLE books ADD COLUMN category TEXT NOT NULL DEFAULT 'General'"
+            )
+        if "description" not in columns:
+            self.connection.execute(
+                "ALTER TABLE books ADD COLUMN description TEXT NOT NULL DEFAULT ''"
             )
         self.connection.commit()
 
@@ -146,13 +161,13 @@ class Library:
     def load_books(self):
         rows = self.connection.execute("""
             SELECT id, title, author, year, price, is_borrowed,
-                   borrowed_date, due_date, category
+                   borrowed_date, due_date, category, description
             FROM books ORDER BY id
         """).fetchall()
 
         self.books = []
         for row in rows:
-            book = Book(row[1], row[2], row[3], row[4], row[0], row[8])
+            book = Book(row[1], row[2], row[3], row[4], row[0], row[8], row[9])
             book.is_borrowed = bool(row[5])
             book.borrow_date = date.fromisoformat(row[6]) if row[6] else None
             book.due_date = date.fromisoformat(row[7]) if row[7] else None
@@ -162,11 +177,12 @@ class Library:
         self.borrow_history = []
         self.purchase_history = []
         rows = self.connection.execute("""
-            SELECT action, book_id, title, author, year, price, category
+            SELECT action, book_id, title, author, year, price, category, event_date
             FROM history ORDER BY event_id
         """).fetchall()
-        for action, book_id, title, author, year, price, category in rows:
+        for action, book_id, title, author, year, price, category, event_date in rows:
             book = Book(title, author, year, price, book_id, category)
+            book.event_date = event_date
             if action == "borrow":
                 self.borrow_history.append(book)
             elif action == "purchase":
@@ -174,11 +190,20 @@ class Library:
 
     def _record_history(self, action, book):
         self.connection.execute("""
-            INSERT INTO history (action, book_id, title, author, year, price, category)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO history (
+                action, book_id, title, author,
+                year, price, category, event_date
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         """, (
-            action, book.id, book.title, book.author, book.year,
-            book.price, book.category,
+            action,
+            book.id,
+            book.title,
+            book.author,
+            book.year,
+            book.price,
+            book.category,
+            date.today().isoformat()
         ))
 
     def close(self):
@@ -200,15 +225,50 @@ class Library:
             return False
         with self.connection:
             self.connection.execute("""
-                INSERT INTO books (id, title, author, year, price, category)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO books (id, title, author, year, price, category, description)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
             """, (
                 book.id, book.title, book.author, book.year,
-                book.price, book.category,
+                book.price, book.category, book.description,
             ))
         self.books.append(book)
         return True
+    def _populate_descriptions(self):
+        descriptions = {
+            1: "A wealthy man's pursuit of love and the American Dream in the Jazz Age.",
+            2: "A young girl learns about justice and prejudice in the American South.",
+            3: "A man struggles to preserve his freedom under an oppressive government.",
+            4: "Ebenezer Scrooge is visited by three spirits who teach him the meaning of Christmas.",
+            5: "Jack Skellington discovers Christmas Town and attempts to bring Christmas to Halloween Town.",
+            6: "A family stays at an isolated hotel where supernatural forces threaten their lives.",
+            7: "Count Dracula travels to England, spreading fear as others attempt to stop him.",
+            8: "A scientist creates a living creature and struggles with the consequences of his experiment.",
+            9: "A mathematics textbook covering limits, derivatives, integrals, and applications of calculus.",
+            10: "A computer science textbook exploring algorithms, data structures, and computational efficiency.",
+            11: "Elizabeth Bennet navigates love, family expectations, and social class in nineteenth-century England.",
+            12: "Bilbo Baggins joins a group of dwarves on an adventure to reclaim their treasure from a dragon.",
+            13: "Holden Caulfield struggles with growing up, identity, and alienation in New York City.",
+            14: "The Grinch attempts to steal Christmas from the residents of Whoville.",
+            15: "A young boy takes a magical train journey to the North Pole on Christmas Eve.",
+            16: "A group of childhood friends confronts a terrifying evil haunting their hometown.",
+            17: "A group investigating a mysterious mansion encounters frightening and unexplained events.",
+            18: "A practical guide to learning Python through programming exercises and hands-on projects.",
+            19: "A textbook introducing database design, SQL, transactions, and database management systems.",
+            20: "A textbook explaining computer networking, communication protocols, and network architecture.",
+        }
 
+        with self.connection:
+            self.connection.executemany(
+                """
+                UPDATE books
+                SET description = ?
+                WHERE id = ? AND description = ''
+                """,
+                [
+                    (description, book_id)
+                    for book_id, description in descriptions.items()
+                ]
+            )
     def display_books(self, display_strategy=None):
         if display_strategy is not None:
             return display_strategy.display_books(self.books)

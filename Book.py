@@ -1,5 +1,5 @@
 class Book:
-    def __init__(self, title, author, year, price, id, category="General"):
+    def __init__(self, title, author, year, price, id, category="General", description=""):
         self.title = title
         self.author = author
         self.year = year
@@ -9,6 +9,7 @@ class Book:
         self.borrow_date = None
         self.due_date = None
         self.category = category
+        self.description = description
         
     def display_info(self):
         print(f"Title: {self.title}")

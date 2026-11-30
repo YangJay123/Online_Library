@@ -1,5 +1,5 @@
 import tkinter as tk
-from tkinter import ttk
+from tkinter import ttk, messagebox
 
 from AvailableDisplayStrategy import AvailableDisplayStrategy
 from DisplayStrategy import AllDisplayStrategy
@@ -9,7 +9,7 @@ from Library import Library
 def startGUI():
     root = tk.Tk()
     root.title("Online Library")
-    root.geometry("760x390")
+    root.geometry("900x390")
     root.resizable(False, False)
 
     library = Library()
@@ -87,11 +87,11 @@ def startGUI():
     content_frame.pack(fill="both", expand=True)
 
     # Keep the table on the left and the action buttons on the right.
-    table_frame = ttk.Frame(content_frame, width=585, height=245)
+    table_frame = ttk.Frame(content_frame, width=585, height=725)
     table_frame.pack(side="left", fill="both", expand=True, padx=(0, 15))
     table_frame.pack_propagate(False)
 
-    columns = ("ID", "Title", "Author", "Year", "Price", "Status")
+    columns = ("ID", "Title", "Author", "Year", "Price", "Status", "Due Date")
     book_table = ttk.Treeview(
         table_frame,
         columns=columns,
@@ -108,6 +108,7 @@ def startGUI():
     book_table.column("Year", width=55, anchor="center")
     book_table.column("Price", width=65, anchor="center")
     book_table.column("Status", width=85, anchor="center")
+    book_table.column("Due Date", width=105, anchor="center")
     book_table.pack(side="left", fill="both", expand=True)
 
     scrollbar = ttk.Scrollbar(
@@ -202,6 +203,7 @@ def startGUI():
 
         for book in books_to_display:
             status = "Borrowed" if book.is_borrowed else "Available"
+            due_date = str(book.due_date) if book.due_date else "-"
             book_table.insert(
                 "",
                 tk.END,
@@ -211,7 +213,8 @@ def startGUI():
                     book.author,
                     book.year,
                     f"${book.price:.2f}",
-                    status
+                    status,
+                    due_date
                 )
             )
 
@@ -236,6 +239,120 @@ def startGUI():
         values = book_table.item(selected_items[0], "values")
         return library.search_ID(int(values[0]))
 
+    def show_book_details(_event=None):
+        book = get_selected_book()
+        if book is None:
+            return
+        
+        details_window = tk.Toplevel(root)
+        details_window.title("Book Details")
+        details_window.geometry("400x550")
+
+        ttk.Label(
+            details_window,
+            text=book.title,
+            font=("Arial", 16, "bold"),
+            wraplength=360
+        ).pack(pady=15)
+        ttk.Label(
+            details_window,
+            text=f"Author: {book.author}"
+        ).pack(anchor="w", padx=20, pady=5)
+        ttk.Label(
+            details_window,
+            text=f"Publication Year: {book.year}"
+        ).pack(anchor="w", padx=20, pady=5)
+        ttk.Label(
+            details_window,
+            text=f"Category: {book.category}"
+        ).pack(anchor="w", padx=20, pady=5)
+        ttk.Label(
+            details_window,
+            text=f"Price: ${book.price:.2f}"
+        ).pack(anchor="w", padx=20, pady=5)
+
+        status = "Borrowed" if book.is_borrowed else "Available"
+
+        ttk.Label(
+            details_window,
+            text=f"Status: {status}"
+        ).pack(anchor="w", padx=20, pady=5)
+
+        borrow_date = str(book.borrow_date) if book.borrow_date else "-"
+        due_date = str(book.due_date) if book.due_date else "-"
+        ttk.Label(
+            details_window,
+            text=f"Borrow Date: {borrow_date}"
+        ).pack(anchor="w", padx=20, pady=5)
+        ttk.Label(
+            details_window,
+            text=f"Due Date: {due_date}"
+        ).pack(anchor="w", padx=20, pady=5)
+        ttk.Button(
+            details_window,
+            text="Close",
+            command=details_window.destroy
+        ).pack(pady=15)
+        ttk.Separator(
+            details_window,
+            orient="horizontal"
+        ).pack(fill="x", padx=20, pady=10)
+        ttk.Label(
+            details_window,
+            text="Description:",
+            font=("Arial", 11, "bold")
+        ).pack(anchor="w", padx=20)
+        ttk.Label(
+            details_window,
+            text=book.description if book.description else "No description available.",
+            wraplength=350,
+            justify="left"
+        ).pack(anchor="w", padx=20, pady=(5, 10))
+        
+    book_table.bind("<Double-1>", show_book_details)
+    
+    def show_history():
+        history_window = tk.Toplevel(root)
+        history_window.title("Library History")
+        history_window.geometry("600x400")
+        
+        ttk.Label(
+            history_window,
+            text="Borrowing & Purchase History",
+            font=("Arial", 16, "bold")
+            ).pack(pady=15)
+
+        columns = ("Action", "Book", "Date", "Price")
+
+        history_table = ttk.Treeview(
+            history_window,
+            columns=columns,
+            show="headings",
+            height=12
+        )
+
+        for column in columns:
+            history_table.heading(column, text=column)
+            
+        history_table.column("Action", width=100, anchor="center")
+        history_table.column("Book", width=230)
+        history_table.column("Date", width=100, anchor="center")
+        history_table.column("Price", width=100, anchor="center")
+        history_table.pack(fill="both", expand=True, padx=20, pady=10)
+
+        for book in library.borrow_history:
+            history_table.insert(
+                "",
+                tk.END,
+                values=("Borrowed", book.title, book.event_date or "-", "-")
+            )
+
+        for book in library.purchase_history:
+            history_table.insert(
+                "",
+                tk.END,
+                values=("Purchased", book.title, book.event_date or "-", f"${book.price:.2f}")
+            )
     def borrow_selected():
         book = get_selected_book()
         if book is not None:
@@ -248,6 +365,10 @@ def startGUI():
         if book is not None:
             success, message = library.return_book(book.id)
             status_label.config(text=message)
+            if success and library.last_return_fine > 0:
+                messagebox.showinfo(
+                    "Overdue Fine", f"You have an overdue fine of ${library.last_return_fine:.2f}."
+                )
             refresh_table()
 
     def buy_selected():
@@ -283,6 +404,12 @@ def startGUI():
         button_frame,
         text="Buy",
         command=buy_selected
+    ).pack(fill="x", pady=8)
+
+    ttk.Button(
+        button_frame,
+        text="History",
+        command=show_history
     ).pack(fill="x", pady=8)
 
     status_label = ttk.Label(
