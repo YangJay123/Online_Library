@@ -369,6 +369,74 @@ def startGUI():
             int(values[0])
         )
 
+    def show_book_details(event=None):
+        if event is not None:
+            row = book_table.identify_row(event.y)
+            if not row:
+                return
+            book_table.selection_set(row)
+
+        book = get_selected_book()
+        if book is None:
+            return
+
+        hide_book_tooltip()
+
+        details_window = tk.Toplevel(root)
+        details_window.title("Book Details")
+        details_window.geometry("400x540")
+
+        ttk.Label(
+            details_window,
+            text=book.title,
+            font=("Arial", 16, "bold"),
+            wraplength=360
+        ).pack(pady=15)
+
+        status = "Borrowed" if book.is_borrowed else "Available"
+
+        details = [
+            f"Author: {book.author}",
+            f"Publication Year: {book.year}",
+            f"Category: {book.category}",
+            f"Price: ${book.price:.2f}",
+            f"Status: {status}",
+            f"Borrow Date: {book.borrow_date or '-'}",
+            f"Due Date: {book.due_date or '-'}"
+        ]
+
+        for detail in details:
+            ttk.Label(
+                details_window,
+                text=detail
+            ).pack(anchor="w", padx=20, pady=5)
+
+        ttk.Separator(
+            details_window,
+            orient="horizontal"
+        ).pack(fill="x", padx=20, pady=10)
+
+        ttk.Label(
+            details_window,
+            text="Description:",
+            font=("Arial", 11, "bold")
+        ).pack(anchor="w", padx=20)
+
+        ttk.Label(
+            details_window,
+            text=book.description or "No description available.",
+            wraplength=350,
+            justify="left"
+        ).pack(anchor="w", padx=20, pady=10)
+
+        ttk.Button(
+            details_window,
+            text="Close",
+            command=details_window.destroy
+        ).pack(pady=15)
+
+    book_table.bind("<Double-1>", show_book_details)
+
     def borrow_selected():
         book = get_selected_book()
 
